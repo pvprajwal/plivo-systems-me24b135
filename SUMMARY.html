@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Flaky Network Sender/Receiver — Architecture Summary</title>
+    <style>
+      :root {
+        --bg: #0f1115;
+        --panel: #171a21;
+        --border: #262b36;
+        --text: #e4e7ec;
+        --muted: #9aa3b2;
+        --accent: #5ec8f8;
+        --good: #4ade80;
+        --bad: #f87171;
+        --mono: "SF Mono", "Fira Code", Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial,
+          sans-serif;
+        line-height: 1.6;
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 48px 24px 96px;
+      }
+      h1 {
+        font-size: 1.9rem;
+        margin-bottom: 4px;
+      }
+      .subtitle {
+        color: var(--muted);
+        margin-bottom: 40px;
+        font-size: 0.95rem;
+      }
+      h2 {
+        font-size: 1.25rem;
+        margin-top: 48px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      h2 .num {
+        background: var(--accent);
+        color: #0f1115;
+        width: 26px;
+        height: 26px;
+        border-radius: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.85rem;
+        font-weight: 700;
+        flex-shrink: 0;
+      }
+      p,
+      li {
+        color: var(--text);
+      }
+      .muted {
+        color: var(--muted);
+      }
+      code {
+        font-family: var(--mono);
+        background: #1e222c;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 0.88em;
+        color: var(--accent);
+      }
+      pre {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 16px 18px;
+        overflow-x: auto;
+        font-family: var(--mono);
+        font-size: 0.85rem;
+        line-height: 1.5;
+      }
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 20px 24px;
+        margin: 16px 0;
+      }
+      .flow {
+        font-family: var(--mono);
+        font-size: 0.82rem;
+        color: var(--muted);
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 18px;
+        white-space: pre;
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 16px 0;
+        font-size: 0.92rem;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 0.82rem;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+      td.mono {
+        font-family: var(--mono);
+      }
+      .tag {
+        display: inline-block;
+        font-size: 0.72rem;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 4px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .tag.rejected {
+        background: rgba(248, 113, 113, 0.15);
+        color: var(--bad);
+      }
+      .tag.final {
+        background: rgba(74, 222, 128, 0.15);
+        color: var(--good);
+      }
+      .timeline {
+        border-left: 2px solid var(--border);
+        margin-left: 8px;
+        padding-left: 24px;
+      }
+      .step {
+        position: relative;
+        margin-bottom: 28px;
+      }
+      .step::before {
+        content: "";
+        position: absolute;
+        left: -29px;
+        top: 4px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+      .step h3 {
+        margin: 0 0 6px;
+        font-size: 1.02rem;
+      }
+      .step .result {
+        font-size: 0.88rem;
+        margin-top: 6px;
+      }
+      .final-config {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 12px;
+        margin: 16px 0;
+      }
+      .stat {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 14px 16px;
+      }
+      .stat .label {
+        color: var(--muted);
+        font-size: 0.78rem;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+      .stat .value {
+        font-size: 1.3rem;
+        font-weight: 700;
+        font-family: var(--mono);
+        color: var(--accent);
+        margin-top: 4px;
+      }
+      footer {
+        margin-top: 64px;
+        padding-top: 20px;
+        border-top: 1px solid var(--border);
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Flaky Network Sender / Receiver</h1>
+    <div class="subtitle">
+      System architecture &amp; design rationale — generated summary of the
+      build process
+    </div>
+
+    <h2><span class="num">1</span>Problem &amp; Constraints</h2>
+    <p>
+      A harness source emits one 160-byte frame every 20ms across a lossy,
+      jittery, reordering, duplicate-prone UDP relay. Our sender and receiver
+      sit at the two edges. A run is judged on three thresholds, checked in
+      priority order:
+    </p>
+    <table>
+      <tr>
+        <th>Constraint</th>
+        <th>Rule</th>
+      </tr>
+      <tr>
+        <td>Deadline misses</td>
+        <td class="mono">≤ 1.00%</td>
+      </tr>
+      <tr>
+        <td>Bandwidth overhead</td>
+        <td class="mono">
+          ≤ 2.00× raw stream, both directions, including dropped bytes
+        </td>
+      </tr>
+      <tr>
+        <td>Playout delay (<code>delay_ms</code>)</td>
+        <td>among valid runs, lowest wins</td>
+      </tr>
+    </table>
+    <p class="muted">
+      Grading uses unseen network profiles, so the mechanism — not any single
+      profile's numbers — is what has to generalize.
+    </p>
+
+    <h2><span class="num">2</span>Wire Architecture</h2>
+    <div class="flow">
+      harness source --47010--&gt; SENDER --47001--&gt; relay --47002--&gt;
+      RECEIVER --47020--&gt; harness player Harness legs (47010 in / 47020 out):
+      4-byte BE seq + 160-byte payload (fixed, not ours to change)
+      Sender&lt;-&gt;Receiver wire format (47001/47002): 2-byte BE seq +
+      160-byte payload = 162 bytes Feedback path (47003/47004): present in the
+      harness, UNUSED in the final design
+    </div>
+
+    <div class="card">
+      <strong>Sender</strong> re-encodes each incoming harness frame into a
+      compact 2-byte-sequence wire format and forwards it to the relay
+      immediately, then — for most frames — forwards an identical second copy
+      back-to-back on the same socket. No buffering, no artificial delay, no
+      per-frame state beyond the sequence number. <br /><br />
+      <strong>Receiver</strong> tracks which sequence numbers it has already
+      forwarded in a bitset; the first copy of a frame to arrive is immediately
+      re-encoded into the harness's 4-byte format and forwarded to the player,
+      and any duplicate arriving afterward is silently dropped.
+    </div>
+
+    <h2><span class="num">3</span>Design Decisions &amp; What Was Ruled Out</h2>
+    <div class="timeline">
+      <div class="step">
+        <span class="tag rejected">rejected</span>
+        <h3>NACK / ARQ feedback loop</h3>
+        <p>
+          An early version paired FEC duplication with a NACK-based retransmit
+          path over the feedback channel (47003/47004). It failed bandwidth
+          (<code>2.03×</code>, cap <code>2.00×</code>): retransmissions were
+          sent on the same channel as everything else and simply weren't
+          budgeted for. More fundamentally, recovering a dropped frame via ARQ
+          requires a full round trip through the hostile relay — gap detection,
+          NACK out, retransmit back — which at the delay budgets in play
+          (~85–110ms) cannot complete before the frame's playout deadline. The
+          feedback path exists in the harness, but at this frame rate and RTT it
+          can only spend bandwidth, not recover misses.
+        </p>
+      </div>
+
+      <div class="step">
+        <span class="tag rejected">rejected</span>
+        <h3>Time-staggered duplicate (5ms offset)</h3>
+        <p>
+          Hypothesizing burst loss, we tried delaying the second copy by 5ms on
+          a worker thread to decorrelate it from whatever took out the first
+          copy. Misses got markedly <em>worse</em> (1.73% → 4.00% on profile B).
+          Reading <code>relay.py</code> directly resolved why: loss is a flat
+          per-packet probability draw (<code>Impair.drop()</code>) unless a
+          profile explicitly sets a <code>burst_loss</code> block — neither test
+          profile does. There was no burst to decorrelate from, and the added
+          5ms send delay ate directly into an already-thin deadline margin.
+        </p>
+      </div>
+
+      <div class="step">
+        <span class="tag final">final</span>
+        <h3>Immediate duplication, no ARQ, tuned skip ratio</h3>
+        <p>
+          Since per-packet loss draws are independent, sending two copies
+          back-to-back gives a clean <code>p²</code> chance of losing both — no
+          benefit to staggering. All redundancy comes from the duplication
+          ratio; all recovery time comes from the playout delay budget alone.
+        </p>
+      </div>
+    </div>
+
+    <h2><span class="num">4</span>Bandwidth vs. Redundancy Tradeoff</h2>
+    <p>
+      Every <code>N</code>-th frame's duplicate is skipped to control overhead.
+      Accounting for the 2-byte wire header on top of the 160-byte payload, the
+      true overhead ratio is:
+    </p>
+    <pre>overhead = (162 / 160) × (2 − 1/N)</pre>
+    <p>
+      This caps how far redundancy can be pushed — full duplication is
+      unreachable under the 2.0× budget:
+    </p>
+    <table>
+      <tr>
+        <th>N (SKIP_DENOM)</th>
+        <th>Overhead</th>
+        <th>Notes</th>
+      </tr>
+      <tr>
+        <td class="mono">16</td>
+        <td class="mono">1.962×</td>
+        <td>
+          tested — worst-case miss rate across seeds too close to the 1% cap
+        </td>
+      </tr>
+      <tr>
+        <td class="mono">24</td>
+        <td class="mono">1.983×</td>
+        <td>tested — early working config</td>
+      </tr>
+      <tr>
+        <td class="mono"><strong>28</strong></td>
+        <td class="mono"><strong>1.989×</strong></td>
+        <td>
+          <strong>final</strong> — best seed-averaged and worst-case margin
+          found
+        </td>
+      </tr>
+      <tr>
+        <td class="mono">40</td>
+        <td class="mono">2.001×</td>
+        <td>exceeds cap — upper bound of the feasible range</td>
+      </tr>
+    </table>
+    <p class="muted">
+      Bandwidth is fixed by <code>N</code> and frame count alone — it does not
+      depend on the loss draws, so it's identical across seeds (verified:
+      <code>up_bytes</code> constant across every seed tested at a given N).
+    </p>
+
+    <h2><span class="num">5</span>Delay Budget</h2>
+    <p>
+      Deadline for frame <em>i</em> is <code>t0 + delay_ms + i·20ms</code>. The
+      relay's jitter range (<code>delay_min_ms</code>–<code>delay_max_ms</code>)
+      sets a hard floor under <code>delay_ms</code>; everything above that floor
+      is margin for OS/scheduling jitter and tail latency.
+    </p>
+    <table>
+      <tr>
+        <th>Profile</th>
+        <th>Jitter range</th>
+        <th>delay_ms tested</th>
+        <th>Margin over ceiling</th>
+      </tr>
+      <tr>
+        <td>A_mild</td>
+        <td class="mono">10–40ms</td>
+        <td class="mono">100ms</td>
+        <td class="mono">60ms</td>
+      </tr>
+      <tr>
+        <td>B_moderate</td>
+        <td class="mono">20–80ms</td>
+        <td class="mono">100ms</td>
+        <td class="mono">20ms</td>
+      </tr>
+    </table>
+    <p>
+      A single <code>delay_ms</code> must be declared for grading across unseen
+      profiles (not tuned per-profile), so <code>100ms</code> was chosen as the
+      value that clears both tested profiles' jitter ceilings with margin,
+      favored over lower values that left B at or near the 1% cap edge on
+      individual seeds.
+    </p>
+
+    <h2><span class="num">6</span>Final Validated Configuration</h2>
+    <div class="final-config">
+      <div class="stat">
+        <div class="label">Duplication scheme</div>
+        <div class="value">Immediate, N=28</div>
+      </div>
+      <div class="stat">
+        <div class="label">Bandwidth overhead</div>
+        <div class="value">1.989×</div>
+      </div>
+      <div class="stat">
+        <div class="label">Playout delay</div>
+        <div class="value">100ms</div>
+      </div>
+      <div class="stat">
+        <div class="label">ARQ / feedback</div>
+        <div class="value">unused</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>5-seed validation, profile B_moderate, delay_ms=100:</strong>
+      misses [10, 5, 11, 2, 8]/1500 → 0.13%–0.73%, all under the 1% cap.<br />
+      <strong>5-seed validation, profile A_mild, delay_ms=100:</strong> misses
+      [2, 0, 1, 1, 0]/1500 → 0.00%–0.13%, wide margin.<br />
+      Bandwidth overhead constant at 1.989× across all runs on both profiles
+      (deterministic — depends only on N and frame count, not on loss draws).
+    </div>
+
+    <h2><span class="num">7</span>Known Limits</h2>
+    <ul>
+      <li>
+        Assumes independent per-packet loss. If a graded profile enables
+        correlated/burst loss (<code>burst_loss</code> in the profile schema),
+        the <code>p²</code> double-loss assumption understates real loss, and
+        the current design has no mechanism to compensate — burst mitigation was
+        tried and rejected only because neither tested profile exercises that
+        path.
+      </li>
+      <li>
+        No recovery mechanism beyond duplication — if a profile's jitter ceiling
+        or loss rate is high enough that 100ms no longer clears
+        <code>delay_max_ms</code> with margin, misses will climb with no ARQ
+        fallback to catch them.
+      </li>
+      <li>
+        The relay's RNG stream is consumed in packet-arrival order, so miss
+        counts vary meaningfully by seed at fixed parameters (observed range on
+        B: 0.13%–0.73%) — all tuning here was validated across multiple seeds
+        specifically because single-seed comparisons were shown to be misleading
+        during development (e.g. one seed initially suggested less redundancy
+        performed better).
+      </li>
+    </ul>
+
+    <footer>
+      Generated summary — see RUNLOG.md for the full chronological experiment
+      log and NOTES.md for the graded design statement.
+    </footer>
+  </body>
+</html>
